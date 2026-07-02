@@ -39,3 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/src/generated/prisma
+
+# uploaded model files, sliced G-code, and the SQLite db
+/var/uploads
+/var/projects
+*.db
+*.db-journal

@@ -1,0 +1,338 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(STAFF)
+  createdAt    DateTime @default(now())
+
+  ordersCreated Order[]
+  profileMemory UserProfileMemory?
+}
+
+enum MemoryKind {
+  SHORT_TERM
+  LONG_TERM
+  EPISODIC
+}
+
+model AgentMemory {
+  id        String     @id @default(cuid())
+  kind      MemoryKind
+  content   String
+  embedding String? // JSON-stringified float array
+  importance Float     @default(1)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model UserProfileMemory {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String   @unique
+  content   String
+  updatedAt DateTime @updatedAt
+}
+
+model BusinessProfileMemory {
+  id        String   @id @default("singleton")
+  content   String
+  updatedAt DateTime @updatedAt
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  name      String
+  email     String?
+  phone     String?
+  notes     String?
+  createdAt DateTime @default(now())
+
+  orders Order[]
+}
+
+enum OrderStatus {
+  QUOTE
+  CONFIRMED
+  PRINTING
+  POST_PROCESSING
+  READY
+  DELIVERED
+  CANCELLED
+}
+
+model Order {
+  id          String      @id @default(cuid())
+  customer    Customer    @relation(fields: [customerId], references: [id])
+  customerId  String
+  status      OrderStatus @default(QUOTE)
+  dueDate     DateTime?
+  notes       String?
+  createdBy   User        @relation(fields: [createdById], references: [id])
+  createdById String
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  items   OrderItem[]
+  invoice Invoice?
+}
+
+model OrderItem {
+  id               String   @id @default(cuid())
+  order            Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId          String
+  description      String
+  quantity         Int      @default(1)
+  material         Material? @relation(fields: [materialId], references: [id])
+  materialId       String?
+  estWeightGrams   Float?
+  estPrintTimeMin  Int?
+  unitPrice        Float    @default(0)
+
+  // Slicing
+  modelFileName    String?
+  modelFilePath    String?
+  slicerProfile    SlicerProfile? @relation(fields: [slicerProfileId], references: [id])
+  slicerProfileId  String?
+  gcodePath        String?
+  realWeightGrams  Float?
+  realPrintTimeMin Int?
+  slicedAt         DateTime?
+
+  printJob PrintJob?
+}
+
+model SlicerProfile {
+  id                 String   @id @default(cuid())
+  name               String
+  layerHeightMm      Float    @default(0.2)
+  infillPercent      Int      @default(15)
+  nozzleDiameterMm   Float    @default(0.4)
+  filamentDiameterMm Float    @default(1.75)
+  filamentDensity    Float    @default(1.24)
+  perimeters         Int      @default(2)
+  supportsEnabled    Boolean  @default(false)
+  createdAt          DateTime @default(now())
+
+  orderItems OrderItem[]
+}
+
+enum PrinterStatus {
+  IDLE
+  PRINTING
+  MAINTENANCE
+  OFFLINE
+}
+
+model Printer {
+  id        String        @id @default(cuid())
+  name      String
+  model     String?
+  status    PrinterStatus @default(IDLE)
+  notes     String?
+  createdAt DateTime      @default(now())
+
+  jobs PrintJob[]
+}
+
+enum PrintJobStatus {
+  QUEUED
+  PRINTING
+  COMPLETED
+  FAILED
+}
+
+model PrintJob {
+  id                String         @id @default(cuid())
+  orderItem         OrderItem      @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  orderItemId       String         @unique
+  printer           Printer?       @relation(fields: [printerId], references: [id])
+  printerId         String?
+  status            PrintJobStatus @default(QUEUED)
+  startedAt         DateTime?
+  completedAt       DateTime?
+  filamentUsedGrams Float?
+  notes             String?
+  createdAt         DateTime       @default(now())
+
+  usageLogs MaterialUsageLog[]
+}
+
+enum MaterialType {
+  PLA
+  PETG
+  ABS
+  TPU
+  RESIN
+  OTHER
+}
+
+model Material {
+  id                   String       @id @default(cuid())
+  name                 String
+  type                 MaterialType @default(PLA)
+  colorHex             String?
+  costPerKg            Float        @default(0)
+  stockGrams           Float        @default(0)
+  reorderThresholdGrams Float       @default(200)
+  supplier             String?
+  createdAt            DateTime     @default(now())
+
+  orderItems OrderItem[]
+  usageLogs  MaterialUsageLog[]
+}
+
+model MaterialUsageLog {
+  id         String   @id @default(cuid())
+  material   Material @relation(fields: [materialId], references: [id])
+  materialId String
+  printJob   PrintJob @relation(fields: [printJobId], references: [id], onDelete: Cascade)
+  printJobId String
+  gramsUsed  Float
+  createdAt  DateTime @default(now())
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  OVERDUE
+}
+
+model Invoice {
+  id            String        @id @default(cuid())
+  invoiceNumber String        @unique
+  order         Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId       String        @unique
+  subtotal      Float
+  tax           Float         @default(0)
+  total         Float
+  status        InvoiceStatus @default(DRAFT)
+  dueDate       DateTime?
+  paidAt        DateTime?
+  createdAt     DateTime      @default(now())
+
+  payments Payment[]
+}
+
+model Payment {
+  id        String   @id @default(cuid())
+  invoice   Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  invoiceId String
+  amount    Float
+  method    String?
+  paidAt    DateTime @default(now())
+}
+
+model Settings {
+  id             String @id @default("singleton")
+  ratePerGram    Float  @default(0.05)
+  ratePerHour    Float  @default(20)
+  taxRatePercent Float  @default(0)
+
+  // AI assistant (LLM)
+  aiProvider       String  @default("openrouter") // "openrouter" | "ollama"
+  openRouterApiKey String?
+  aiModel          String?
+  ollamaBaseUrl    String? // e.g. "http://localhost:11434"
+  ollamaModel      String?
+
+  // Voice narration (Fish Audio TTS)
+  fishAudioApiKey String?
+  fishAudioModel  String?
+  fishAudioVoiceId String?
+
+  // Assistant persona
+  agentName      String?
+  agentTraits    String?
+  agentStatement String?
+
+  // Projects workspace (sandboxed coding/file capability)
+  autonomousProjectWrites Boolean @default(false)
+
+  // Background agent
+  backgroundAgentEnabled         Boolean   @default(false)
+  backgroundAgentIntervalMinutes Int       @default(60)
+  backgroundAgentLastRunAt       DateTime?
+  backgroundAgentLastSummary     String?
+
+  // Cloudflare quick tunnel (phone/remote access)
+  cloudflareTunnelEnabled Boolean @default(false)
+  cloudflareTunnelUrl     String?
+}
+
+model ColorTheme {
+  id        String   @id @default(cuid())
+  name      String
+  tokens    String // JSON-stringified Record<tokenKey, cssColorValue>
+  isActive  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Artifact {
+  id         String    @id @default(cuid())
+  title      String
+  filePath   String    @unique // relative path within the sandboxed var/projects root
+  language   String? // e.g. "python", "html", "javascript", "markdown"
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  archivedAt DateTime? // set when the artifact/file has been removed
+
+  versions ArtifactVersion[]
+}
+
+enum ArtifactVersionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model ArtifactVersion {
+  id            String                @id @default(cuid())
+  artifact      Artifact              @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+  artifactId    String
+  versionNumber Int
+  content       String
+  reason        String? // what the assistant changed and why, for this revision
+  status        ArtifactVersionStatus @default(PENDING)
+  createdAt     DateTime              @default(now())
+  reviewedAt    DateTime?
+
+  @@unique([artifactId, versionNumber])
+}
+
+model AIUsageLog {
+  id               String   @id @default(cuid())
+  purpose          String // "plan" | "execute"
+  model            String
+  promptTokens     Int
+  completionTokens Int
+  totalTokens      Int
+  estimatedCostUsd Float?
+  userId           String?
+  createdAt        DateTime @default(now())
+}
+
+model TTSUsageLog {
+  id               String   @id @default(cuid())
+  model            String
+  byteCount        Int
+  estimatedCostUsd Float?
+  userId           String?
+  createdAt        DateTime @default(now())
+}
